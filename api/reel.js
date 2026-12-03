@@ -43,25 +43,50 @@ function sacarMedidas(html) {
 }
 
 // Lee la página pública que Instagram da para insertar el reel en otras webs.
-async function buscarReel(codigo) {
+const UA_MOVIL =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 " +
+  "(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+
+function resumen(html, r) {
+  const trozo = (palabra) => {
+    const i = html.indexOf(palabra);
+    return i < 0 ? null : html.slice(Math.max(0, i - 80), i + 220);
+  };
+  return {
+    estado: r.status,
+    urlFinal: r.url,
+    largo: html.length,
+    titulo: (html.match(/<title>([^<]*)<\/title>/) || [])[1] || null,
+    contextJSON: html.includes("contextJSON"),
+    gql_data: html.includes("gql_data"),
+    video_url: (html.match(/video_url/g) || []).length,
+    mp4: html.includes(".mp4"),
+    is_video: trozo("is_video"),
+    gql: trozo("gql_data"),
+    login: /login|log in|iniciar sesi/i.test(html)
+  };
+}
+
+async function buscarReel(codigo, diagnostico) {
 
   const guardado = cache.get(codigo);
-  if (guardado && guardado.caduca > Date.now()) return guardado;
+  if (!diagnostico && guardado && guardado.caduca > Date.now()) return guardado;
 
   const rutas = [
-    "reel/" + codigo + "/embed/",
-    "p/" + codigo + "/embed/captioned/"
+    ["reel/" + codigo + "/embed/", UA],
+    ["p/" + codigo + "/embed/captioned/", UA],
+    ["reel/" + codigo + "/embed/", UA_MOVIL]
   ];
 
   const fallos = [];
 
-  for (const ruta of rutas) {
+  for (const [ruta, agente] of rutas) {
 
     try {
 
       const r = await fetch("https://www.instagram.com/" + ruta, {
         headers: {
-          "User-Agent": UA,
+          "User-Agent": agente,
           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
           "Sec-Fetch-Dest": "iframe",
@@ -74,6 +99,8 @@ async function buscarReel(codigo) {
 
       const html = await r.text();
       const video = sacarVideo(html);
+
+      if (diagnostico) diagnostico.push({ ruta, movil: agente === UA_MOVIL, ...resumen(html, r), encontrado: !!video });
 
       if (video) {
         const datos = {
@@ -141,6 +168,14 @@ export default async function handler(req, res) {
 
   if (!/^[A-Za-z0-9_-]{5,60}$/.test(codigo)) {
     return res.status(400).json({ ok: false, error: "Código de reel no válido" });
+  }
+
+  if (req.query.debug) {
+    const diagnostico = [];
+    let error = null;
+    try { await buscarReel(codigo, diagnostico); } catch (err) { error = err.message; }
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({ error, diagnostico });
   }
 
   let datos;
