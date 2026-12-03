@@ -169,6 +169,52 @@ enviar("play");
 
 }  
 
+function comandoInstagram(video, accion){
+
+if(!video || video.tagName !== "VIDEO") return;
+
+if(accion === "play" || accion === "restart"){
+
+if(accion === "restart") video.currentTime = 0;
+
+video.dataset.estado = "play";
+
+video.muted = false;
+
+video.play().catch(err => console.error("Instagram:", err));
+
+}
+
+if(accion === "pause"){
+
+video.dataset.estado = "pause";
+
+video.pause();
+
+}
+
+}
+
+function prepararVideoInstagram(video){
+
+video.addEventListener("error", ()=>{
+
+if(video.dataset.planB === "1") return;
+
+video.dataset.planB = "1";
+
+console.warn("Instagram: el enlace directo ha fallado, pruebo pasando por el servidor");
+
+const seguir = video.dataset.estado === "play";
+
+video.src = video.dataset.url + "&proxy=1";
+
+if(seguir) video.play().catch(err => console.error("Instagram:", err));
+
+});
+
+}
+
 window.addEventListener("message",(e)=>{
 
 const m = e.data;
@@ -259,6 +305,12 @@ comandoTikTok(elOculto, "pause");
 
 }  
 
+if(elOculto.dataset.instagram === "1"){
+
+comandoInstagram(elOculto, "pause");
+
+}else{
+
 elOculto.contentWindow.postMessage(
 JSON.stringify({
 event:"command",
@@ -267,6 +319,8 @@ args:[]
 }),
 "*"
 );
+
+}
 
 }
 
@@ -303,6 +357,22 @@ el.autoplay = true;
 el.muted = true;
 el.loop = true;
 el.playsInline = true;
+
+}
+
+else if(item.type==="embed" && item.platform==="instagram"){
+
+el = document.createElement("video");
+
+el.preload = "auto";
+el.playsInline = true;
+el.style.objectFit = "cover";
+el.dataset.instagram = "1";
+
+prepararVideoInstagram(el);
+
+// Las órdenes que ya había antes de crearlo no se ejecutan (igual que con YouTube)
+lastCommands.set(item.id, item.commandId);
 
 }
 
@@ -424,7 +494,13 @@ comandoTikTok(el, item.playerState);
 
 }
 
-    if(item.playerState === "play"){
+  if(item.platform === "instagram"){
+
+comandoInstagram(el, item.playerState);
+
+}
+
+    if(item.playerState === "play" && item.platform !== "instagram"){
 
         el.contentWindow.postMessage(
             JSON.stringify({
@@ -437,7 +513,7 @@ comandoTikTok(el, item.playerState);
 
     }
 
-    if(item.playerState === "pause"){
+    if(item.playerState === "pause" && item.platform !== "instagram"){
 
         el.contentWindow.postMessage(
             JSON.stringify({
@@ -450,7 +526,7 @@ comandoTikTok(el, item.playerState);
 
     }
 
-    if(item.playerState === "restart"){
+    if(item.playerState === "restart" && item.platform !== "instagram"){
 
         el.contentWindow.postMessage(
             JSON.stringify({
@@ -481,6 +557,12 @@ el.dataset.oculto === "1" &&
 (item.playerState === "play" || item.playerState === "restart")
 ){
 
+if(el.dataset.instagram === "1"){
+
+comandoInstagram(el, "play");
+
+}else{
+
 el.contentWindow.postMessage(
 JSON.stringify({
 event:"command",
@@ -489,6 +571,8 @@ args:[]
 }),
 "*"
 );
+
+}
 
 }
 

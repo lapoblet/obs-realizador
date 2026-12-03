@@ -371,6 +371,7 @@ height:0;
 <div class="grupo-botones">
 <button id="nuevoVideo">🎥 YouTube</button>
 <button id="nuevoTikTok">🎵 TikTok</button>  
+<button id="nuevoInstagram">📸 Instagram</button>
 <div class="salto"></div>
 <button id="playVideo">▶ Play</button>
 <button id="pauseVideo">⏸ Pausa</button>
@@ -691,7 +692,7 @@ if(!selectedId) return;
 const iframe =
 videoFrames.get(selectedId);
 
-if(iframe){
+if(iframe && iframe.contentWindow){
 
     iframe.contentWindow.postMessage(
         JSON.stringify({
@@ -725,7 +726,7 @@ if(!selectedId) return;
 const iframe =
 videoFrames.get(selectedId);
 
-if(iframe){
+if(iframe && iframe.contentWindow){
 
     iframe.contentWindow.postMessage(
         JSON.stringify({
@@ -759,7 +760,7 @@ if(!selectedId) return;
 const iframe =
 videoFrames.get(selectedId);
 
-if(iframe){
+if(iframe && iframe.contentWindow){
 
     iframe.contentWindow.postMessage(
         JSON.stringify({
@@ -831,7 +832,7 @@ if(item.type === "embed" && !item.visible){
 
 const iframe = videoFrames.get(item.id);
 
-if(iframe){
+if(iframe && iframe.contentWindow){
 
 iframe.contentWindow.postMessage(
 JSON.stringify({
@@ -1247,7 +1248,33 @@ wrapper.style.width =
 wrapper.style.height =
 (item.height || 400) + "px";
 
-const iframe =
+let iframe;
+
+if(item.platform === "instagram"){
+
+iframe =
+document.createElement("video");
+
+iframe.dataset.url = item.url;
+
+iframe.src =
+item.url;
+
+iframe.preload = "auto";
+iframe.playsInline = true;
+
+iframe.style.width = "100%";
+iframe.style.height = "100%";
+iframe.style.display = "block";
+iframe.style.objectFit = "cover";
+iframe.style.background = "#000";
+iframe.style.boxSizing = "border-box";
+
+prepararVideoInstagram(iframe);
+
+}else{
+
+iframe =
 document.createElement("iframe");
 
 iframe.src =
@@ -1260,6 +1287,8 @@ iframe.allow =
 "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
 
 iframe.allowFullscreen = true;
+
+}
 
 iframe.style.border =
 "2px solid red";
@@ -1413,7 +1442,12 @@ startWidth + dx
 
 if(item.type==="embed"){
 
-    if(item.isShort){
+    if(item.ratio){
+
+        item.height =
+        nuevoAncho * item.ratio;
+
+    }else if(item.isShort){
 
         item.height =
         nuevoAncho * 1.7778;
@@ -1440,7 +1474,7 @@ const img =
 element.querySelector("img");
 
 const iframe =
-element.querySelector("iframe");
+element.querySelector("iframe, video");
 
 if(img){
 
@@ -2379,6 +2413,181 @@ iframe.contentWindow.postMessage(
 
 });  
   
+
+document.getElementById("nuevoInstagram")
+.onclick = async ()=>{
+
+const url =
+prompt("Pega la URL del reel de Instagram");
+
+if(!url) return;
+
+const m = url.match(
+/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]+)/
+);
+
+if(!m){
+
+alert(
+"No he reconocido el enlace. Tiene que ser algo como " +
+"instagram.com/reel/XXXXXXXXX"
+);
+
+return;
+
+}
+
+const codigo = m[1];
+
+let info = null;
+
+try{
+
+const r =
+await fetch("/api/reel?info=1&code=" + codigo);
+
+info = await r.json();
+
+}catch(err){
+
+console.error(err);
+
+}
+
+if(!info || !info.ok){
+
+alert(
+"No he podido sacar el vídeo de ese reel. " +
+"Puede que sea privado o que Instagram no lo deje insertar.\n\n" +
+((info && info.error) || "")
+);
+
+return;
+
+}
+
+const ratio =
+(info.ancho && info.alto) ? info.alto / info.ancho : 1.7778;
+
+const id = Date.now().toString();
+
+items.push({
+id,
+type:"embed",
+platform:"instagram",
+url: location.origin + "/api/reel?code=" + codigo,
+x:200,
+y:200,
+width:338,
+height: Math.round(338 * ratio),
+ratio: ratio,
+isShort: ratio > 1,
+visible:false,
+rotation:0,
+playerState:"paused",
+volume:100
+});
+
+selectedId = id;
+
+render();
+
+await guardar();
+
+};
+
+function prepararVideoInstagram(video){
+
+video.addEventListener("error", ()=>{
+
+if(video.dataset.planB === "1") return;
+
+video.dataset.planB = "1";
+
+console.warn("Instagram: el enlace directo ha fallado, pruebo pasando por el servidor");
+
+const seguir = video.dataset.estado === "play";
+
+video.src = video.dataset.url + "&proxy=1";
+
+if(seguir) video.play().catch(err => console.error(err));
+
+});
+
+}
+
+function comandoInstagram(video, accion){
+
+if(!video || video.tagName !== "VIDEO") return;
+
+if(accion === "play" || accion === "restart"){
+
+if(accion === "restart") video.currentTime = 0;
+
+video.dataset.estado = "play";
+
+video.play().catch(err => console.error(err));
+
+}
+
+if(accion === "pause"){
+
+video.dataset.estado = "pause";
+
+video.pause();
+
+}
+
+}
+
+function instagramSeleccionado(){
+
+const item = items.find(i => i.id === selectedId);
+
+return (item && item.platform === "instagram") ? item : null;
+
+}
+
+document.getElementById("playVideo")
+.addEventListener("click", ()=>{
+
+const item = instagramSeleccionado();
+
+if(item) comandoInstagram(videoFrames.get(item.id), "play");
+
+});
+
+document.getElementById("pauseVideo")
+.addEventListener("click", ()=>{
+
+const item = instagramSeleccionado();
+
+if(item) comandoInstagram(videoFrames.get(item.id), "pause");
+
+});
+
+document.getElementById("restartVideo")
+.addEventListener("click", ()=>{
+
+const item = instagramSeleccionado();
+
+if(item) comandoInstagram(videoFrames.get(item.id), "restart");
+
+});
+
+document.getElementById("toggleVisible")
+.addEventListener("click", ()=>{
+
+const item = instagramSeleccionado();
+
+if(item && !item.visible){
+
+comandoInstagram(videoFrames.get(item.id), "pause");
+
+}
+
+});
+
 </script>
 
 
