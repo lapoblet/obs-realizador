@@ -584,6 +584,30 @@ color:#9a9aab;
 text-align:center;
 }
 
+/* Volumen del vídeo seleccionado */
+.fila.volumen{
+align-items:center;
+}
+
+.fila.volumen > button{
+flex:0 0 40px;
+padding:6px 0;
+font-size:15px;
+}
+
+.fila.volumen .slider span{
+min-width:40px;
+}
+
+.fila.volumen input[type="range"]:disabled{
+opacity:0.35;
+cursor:not-allowed;
+}
+
+.fila.volumen .slider.mudo input[type="range"]{
+opacity:0.45;
+}
+
 
 /* Lo que se salga de la zona segura no se ve (igual que detrás de los botones).
    El marco va por encima de los objetos y tapa todo lo que queda fuera. */
@@ -820,6 +844,13 @@ text-decoration:underline;
 <button id="pauseVideo">⏸ Pausa</button>
 <button id="restartVideo">🔄 Reiniciar</button>
 </div>
+<div class="fila volumen">
+<button id="silenciarVideo" title="Quitar el sonido del vídeo">🔊</button>
+<label class="slider" id="volumenFila">
+<input type="range" id="volumenVideo" min="0" max="100" step="1" value="100" aria-label="Volumen del vídeo">
+<span id="volumenTexto">100%</span>
+</label>
+</div>
 <div id="avisoVideo" class="aviso-video">Selecciona un vídeo visible para controlarlo</div>
 </div>
 
@@ -921,6 +952,14 @@ const elementos = new Map();
 const videoFrames = new Map();  
 
 const EDITOR_SCALE = 0.50;  
+
+// ---- Volumen de los vídeos: datos que se usan en varias partes del panel ----
+let ajustandoVolumen = false;               // mientras se arrastra el deslizador
+const reelsMidiendo = new Set();            // reels de Instagram que se están midiendo
+// LUFS. YouTube baja sus vídeos fuertes a -14; con -16 los reels quedan a la par
+// de un vídeo normal de YouTube y nunca destacan por encima
+const SONORIDAD_OBJETIVO = -16;
+const NIVEL_INSTAGRAM_SIN_MEDIR = 0.5;      // por si un reel no se ha podido medir
 
 async function guardar(){
 
@@ -1156,6 +1195,9 @@ document.getElementById("playVideo")
 
 if(!selectedId) return;
 
+// Que suene al volumen elegido desde el primer momento
+volumenAntesDePlay(selectedId);
+
 const iframe =
 videoFrames.get(selectedId);
 
@@ -1223,6 +1265,9 @@ document.getElementById("restartVideo")
 .onclick = async ()=>{
 
 if(!selectedId) return;
+
+// Que suene al volumen elegido desde el primer momento
+volumenAntesDePlay(selectedId);
 
 const iframe =
 videoFrames.get(selectedId);
@@ -1536,7 +1581,7 @@ console.error(error);
 return;
 }
 
-if(moviendo || redimensionando){
+if(moviendo || redimensionando || ajustandoVolumen){
     return;
 }
   
@@ -1555,6 +1600,8 @@ pintarDibujo(ctx, drawData);
 
 render();
 
+actualizarBotonesVideo();
+
 }
 
 cargar();
@@ -1570,7 +1617,7 @@ table: 'overlay'
 },
 (payload) => {
 
-if(redimensionando || moviendo){
+if(redimensionando || moviendo || ajustandoVolumen){
 return;
 }
 
@@ -1706,6 +1753,9 @@ if(existente){
         element.style.height =
         (item.height || 400) + "px";
 
+        // Por si otro panel ha cambiado el volumen
+        aplicarVolumenPanel(item);
+
     }else{
 
 const wrapper =
@@ -1780,6 +1830,8 @@ videoFrames.set(
     item.id,
     iframe
 );  
+
+prepararVolumenPanel(item, iframe);
 
 element = wrapper;
 
@@ -3155,6 +3207,8 @@ video.src = item.url;
 
 await guardar();
 
+igualarReel(item);
+
 });
 
 }
@@ -3230,6 +3284,441 @@ comandoInstagram(videoFrames.get(item.id), "pause");
 }
 
 });
+
+
+// ---- Volumen de los vídeos ----
+// 100 % = volumen normal en todas las plataformas.
+// · YouTube ya iguala el volumen de sus vídeos.
+// · Instagram no: cada reel se mide al añadirlo y se baja hasta lo que sonaría
+//   en YouTube (queda guardado en item.nivel, y OBS lo usa).
+// · TikTok no deja cambiar el volumen: solo silenciar.
+
+function volumenReal(item){
+
+if(!item || item.silenciado) return 0;
+
+const v = Number(item.volume);
+const porcentaje = Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100;
+
+if(item.platform === "tiktok") return porcentaje > 0 ? 1 : 0;
+
+let real = porcentaje / 100;
+
+if(item.platform === "instagram"){
+const n = Number(item.nivel);
+real *= (n > 0 && n <= 1) ? n : NIVEL_INSTAGRAM_SIN_MEDIR;
+}
+
+return Math.round(real * 1000) / 1000;
+
+}
+
+function ordenYouTube(iframe, func, args){
+if(!iframe || !iframe.contentWindow) return;
+iframe.contentWindow.postMessage(JSON.stringify({ event:"command", func: func, args: args || [] }), "*");
+}
+
+function ordenTikTok(iframe, tipo){
+if(!iframe || !iframe.contentWindow) return;
+iframe.contentWindow.postMessage({ type: tipo, "x-tiktok-player": true }, "*");
+}
+
+// Pone el volumen en la vista previa del panel (solo si ha cambiado, salvo "forzar")
+function aplicarVolumenPanel(item, forzar){
+
+if(!item || item.type !== "embed") return;
+
+const el = videoFrames.get(item.id);
+
+if(!el) return;
+
+const real = volumenReal(item);
+const antes = el.dataset.volumen;
+
+if(!forzar && antes === String(real)) return;
+
+el.dataset.volumen = String(real);
+
+if(el.tagName === "VIDEO"){
+el.volume = real;
+el.muted = real === 0;
+return;
+}
+
+if(item.platform === "tiktok"){
+if(real === 0) ordenTikTok(el, "mute");
+else if(antes === "0") ordenTikTok(el, "unMute");
+return;
+}
+
+if(real === 0){
+ordenYouTube(el, "mute");
+}else{
+ordenYouTube(el, "unMute");
+ordenYouTube(el, "setVolume", [Math.round(real * 100)]);
+}
+
+}
+
+// Al crear la vista previa de un vídeo
+function prepararVolumenPanel(item, el){
+
+if(el.tagName === "VIDEO"){
+aplicarVolumenPanel(item, true);
+igualarReel(item);
+return;
+}
+
+aplicarVolumenPanel(item, true);
+
+// YouTube y TikTok tardan un poco en aceptar órdenes después de cargar
+el.addEventListener("load", ()=>{
+[600, 1800, 4000].forEach(ms => setTimeout(()=>{
+const actual = items.find(i => i.id === item.id);
+if(actual && el.isConnected) aplicarVolumenPanel(actual, true);
+}, ms));
+});
+
+}
+
+function volumenAntesDePlay(id){
+const item = items.find(i => i.id === id);
+if(item) aplicarVolumenPanel(item, true);
+}
+
+function videoSeleccionado(){
+const item = items.find(i => i.id === selectedId);
+return (item && item.type === "embed") ? item : null;
+}
+
+function actualizarControlVolumen(){
+
+const item = videoSeleccionado();
+const boton = document.getElementById("silenciarVideo");
+const deslizador = document.getElementById("volumenVideo");
+const texto = document.getElementById("volumenTexto");
+const fila = document.getElementById("volumenFila");
+
+if(!boton || !deslizador) return;
+
+const esTikTok = !!item && item.platform === "tiktok";
+const v = item ? Number(item.volume) : 100;
+const porcentaje = Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100;
+const mudo = !!item && (item.silenciado === true || porcentaje === 0);
+
+boton.disabled = !item;
+deslizador.disabled = !item || esTikTok;
+
+// Mientras se arrastra no se toca, para que no dé saltos
+if(!ajustandoVolumen) deslizador.value = String(porcentaje);
+
+boton.textContent = mudo ? "🔇" : "🔊";
+boton.title = mudo ? "Poner el sonido del vídeo" : "Quitar el sonido del vídeo";
+fila.classList.toggle("mudo", mudo);
+
+if(!item) texto.textContent = "—";
+else if(mudo) texto.textContent = "Mudo";
+else if(esTikTok) texto.textContent = "Sí";
+else texto.textContent = porcentaje + "%";
+
+let detalle = "Volumen del vídeo seleccionado (100 % = normal)";
+
+if(item && item.platform === "instagram"){
+if(typeof item.nivel === "number") detalle = "Reel igualado con YouTube: suena al " + Math.round(item.nivel * 100) + " % de su volumen original";
+else if(reelsMidiendo.has(item.id)) detalle = "Midiendo el volumen del reel…";
+else detalle = "Reel sin medir: se baja a la mitad por si acaso";
+}
+
+if(esTikTok) detalle = "TikTok no deja cambiar el volumen, solo silenciarlo";
+
+texto.title = detalle;
+deslizador.title = detalle;
+
+}
+
+// Guardar mientras se arrastra: como mucho 4 veces por segundo
+let temporizadorVolumen = null;
+let ultimoGuardadoVolumen = 0;
+let finAjusteVolumen = null;
+let seguroVolumen = null;
+
+function guardarVolumenPronto(){
+
+if(temporizadorVolumen) return;
+
+const espera = Math.max(0, 250 - (Date.now() - ultimoGuardadoVolumen));
+
+temporizadorVolumen = setTimeout(async ()=>{
+temporizadorVolumen = null;
+ultimoGuardadoVolumen = Date.now();
+await guardar();
+}, espera);
+
+}
+
+async function terminarAjusteVolumen(){
+
+clearTimeout(seguroVolumen);
+
+if(temporizadorVolumen){
+clearTimeout(temporizadorVolumen);
+temporizadorVolumen = null;
+}
+
+ultimoGuardadoVolumen = Date.now();
+
+await guardar();
+
+// Dejar pasar los avisos de Supabase de los guardados anteriores y volver a escuchar
+clearTimeout(finAjusteVolumen);
+
+finAjusteVolumen = setTimeout(()=>{
+ajustandoVolumen = false;
+cargar();
+}, 500);
+
+}
+
+document.getElementById("volumenVideo")
+.addEventListener("input", (e)=>{
+
+const item = videoSeleccionado();
+
+if(!item || item.platform === "tiktok") return;
+
+ajustandoVolumen = true;
+clearTimeout(finAjusteVolumen);
+
+item.volume = Number(e.target.value);
+
+if(item.volume > 0) item.silenciado = false;
+
+aplicarVolumenPanel(item);
+actualizarControlVolumen();
+guardarVolumenPronto();
+
+// Por si el navegador no avisa al soltar
+clearTimeout(seguroVolumen);
+seguroVolumen = setTimeout(terminarAjusteVolumen, 3000);
+
+});
+
+document.getElementById("volumenVideo")
+.addEventListener("change", ()=>{
+
+if(ajustandoVolumen) terminarAjusteVolumen();
+
+});
+
+document.getElementById("silenciarVideo")
+.addEventListener("click", async ()=>{
+
+const item = videoSeleccionado();
+
+if(!item) return;
+
+const v = Number(item.volume);
+const mudo = item.silenciado === true || v === 0;
+
+if(mudo){
+item.silenciado = false;
+if(!(v > 0)) item.volume = 100;
+}else{
+item.silenciado = true;
+}
+
+aplicarVolumenPanel(item);
+actualizarControlVolumen();
+
+await guardar();
+
+});
+
+
+// ---- Igualar los reels de Instagram con YouTube ----
+// Se descarga el reel, se mide lo fuerte que suena (sonoridad EBU R128 / ITU-R BS.1770,
+// la misma medida que usa YouTube) y se calcula cuánto hay que bajarlo.
+
+const TAMANO_MAXIMO_REEL = 80 * 1024 * 1024;
+
+async function descargarReel(url){
+
+const comprobar = async (respuesta)=>{
+const tamano = Number(respuesta.headers.get("content-length"));
+if(tamano > TAMANO_MAXIMO_REEL){
+if(respuesta.body) respuesta.body.cancel().catch(()=>{});
+return "grande";
+}
+return await respuesta.arrayBuffer();
+};
+
+// Primero directo desde Instagram; si no lo deja, a través de nuestro servidor
+try{
+const directa = await fetch(url, { mode:"cors", credentials:"omit" });
+if(directa.ok) return await comprobar(directa);
+}catch(e){}
+
+const respuesta = await fetch("/api/reel?url=" + encodeURIComponent(url));
+
+if(!respuesta.ok) throw new Error("no se ha podido descargar (" + respuesta.status + ")");
+
+return await comprobar(respuesta);
+
+}
+
+function sonoridadIntegrada(audio){
+
+// Filtro de ponderación K (coeficientes oficiales para 48 kHz)
+const ETAPAS = [
+[1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585],
+[1.0, -2.0, 1.0, -1.99004745483398, 0.99007225036621]
+];
+
+const tramo = Math.round(audio.sampleRate / 10);           // trozos de 100 ms
+const trozos = Math.floor(audio.length / tramo);
+
+if(audio.sampleRate !== 48000 || trozos < 4) return null;
+
+const energia = new Float64Array(trozos);
+
+// Un audio mono suena por los dos altavoces: cuenta doble
+const canales = Math.min(audio.numberOfChannels, 2);
+const peso = audio.numberOfChannels === 1 ? 2 : 1;
+
+for(let c = 0; c < canales; c++){
+
+let senal = audio.getChannelData(c);
+
+for(const [b0, b1, b2, a1, a2] of ETAPAS){
+
+const salida = new Float32Array(senal.length);
+let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+
+for(let i = 0; i < senal.length; i++){
+const x = senal[i];
+const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+salida[i] = y;
+x2 = x1; x1 = x; y2 = y1; y1 = y;
+}
+
+senal = salida;
+
+}
+
+for(let t = 0; t < trozos; t++){
+let suma = 0;
+const fin = (t + 1) * tramo;
+for(let i = t * tramo; i < fin; i++) suma += senal[i] * senal[i];
+energia[t] += peso * suma;
+}
+
+}
+
+// Bloques de 400 ms que se solapan un 75 %
+const bloques = [];
+
+for(let t = 0; t + 3 < trozos; t++){
+bloques.push((energia[t] + energia[t + 1] + energia[t + 2] + energia[t + 3]) / (4 * tramo));
+}
+
+const lufs = z => -0.691 + 10 * Math.log10(z);
+const media = lista => lista.reduce((a, b) => a + b, 0) / lista.length;
+
+// Se ignoran el silencio (-70) y lo que queda 10 LU por debajo de la media
+const audibles = bloques.filter(z => z > 0 && lufs(z) > -70);
+
+if(audibles.length === 0) return null;
+
+const umbral = lufs(media(audibles)) - 10;
+const validos = audibles.filter(z => lufs(z) > umbral);
+
+return lufs(media(validos));
+
+}
+
+async function medirSonoridad(datos){
+
+// Se decodifica en el navegador, a 48 kHz
+const contexto = new OfflineAudioContext(1, 1, 48000);
+const audio = await contexto.decodeAudioData(datos);
+
+return sonoridadIntegrada(audio);
+
+}
+
+// Los reels se miden de uno en uno, para no cargar el ordenador si hay muchos sin medir
+let colaReels = Promise.resolve();
+
+function igualarReel(item){
+
+if(
+!item ||
+item.platform !== "instagram" ||
+!item.url ||
+typeof item.nivel === "number" ||
+reelsMidiendo.has(item.id)
+) return;
+
+reelsMidiendo.add(item.id);
+actualizarControlVolumen();
+
+colaReels = colaReels
+.then(()=> medirReel(item.id))
+.catch(e => console.warn("Instagram: error al medir el volumen", e))
+.finally(()=>{
+reelsMidiendo.delete(item.id);
+actualizarControlVolumen();
+});
+
+}
+
+async function medirReel(id){
+
+// Los objetos pueden haberse recargado mientras esperaba: buscar el actual
+const item = items.find(i => i.id === id);
+
+if(!item || typeof item.nivel === "number" || !item.url) return;
+
+let datos;
+
+try{
+datos = await descargarReel(item.url);
+}catch(e){
+// Puede que el enlace haya caducado: se volverá a intentar cuando se renueve
+console.warn("Instagram: no he podido descargar el reel para medir su volumen", e);
+return;
+}
+
+let lufs = null;
+let nivel = NIVEL_INSTAGRAM_SIN_MEDIR;
+
+if(datos !== "grande"){
+try{
+lufs = await medirSonoridad(datos);
+nivel = (lufs === null)
+? 1
+: Math.min(1, Math.max(0.05, Math.pow(10, (SONORIDAD_OBJETIVO - lufs) / 20)));
+}catch(e){
+console.warn("Instagram: no he podido medir el volumen del reel, uso el nivel por defecto", e);
+}
+}
+
+const actual = items.find(i => i.id === id);
+
+if(!actual || typeof actual.nivel === "number") return;
+
+actual.nivel = Math.round(nivel * 100) / 100;
+
+console.log(
+"Instagram: reel medido a " + (lufs === null ? "—" : lufs.toFixed(1) + " LUFS") +
+"; se reproduce al " + Math.round(actual.nivel * 100) + " % para sonar como YouTube"
+);
+
+aplicarVolumenPanel(actual);
+
+await guardar();
+
+}
 
 
 // ---- Modo: volver a "Mover" sin tener que pulsarlo ----
@@ -3369,7 +3858,12 @@ const aviso = document.getElementById("avisoVideo");
 
 if(permitido){
 
+if(item.platform === "tiktok"){
+aviso.style.display = "block";
+aviso.textContent = "TikTok no deja cambiar el volumen, solo silenciarlo con 🔊";
+}else{
 aviso.style.display = "none";
+}
 
 }else{
 
@@ -3380,6 +3874,8 @@ aviso.textContent = (item && item.type === "embed")
 : "Selecciona un vídeo visible para controlarlo";
 
 }
+
+actualizarControlVolumen();
 
 }
 
