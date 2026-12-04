@@ -1270,7 +1270,7 @@ iframe.style.objectFit = "cover";
 iframe.style.background = "#000";
 iframe.style.boxSizing = "border-box";
 
-prepararVideoInstagram(iframe);
+prepararVideoInstagram(iframe, item.id);
 
 }else{
 
@@ -2439,22 +2439,21 @@ return;
 
 const codigo = m[1];
 
-let info = null;
+const info =
+await pedirReelAExtension(codigo);
 
-try{
+if(info.sinExtension){
 
-const r =
-await fetch("/api/reel?info=1&code=" + codigo);
+alert(
+"Para añadir reels de Instagram hace falta tener instalada " +
+"la extensión «Panel del Realizador - Instagram» en este navegador."
+);
 
-info = await r.json();
-
-}catch(err){
-
-console.error(err);
+return;
 
 }
 
-if(!info || !info.ok){
+if(!info.ok){
 
 alert(
 "No he podido sacar el vídeo de ese reel. " +
@@ -2475,7 +2474,8 @@ items.push({
 id,
 type:"embed",
 platform:"instagram",
-url: location.origin + "/api/reel?code=" + codigo,
+codigo: codigo,
+url: info.video,
 x:200,
 y:200,
 width:338,
@@ -2496,21 +2496,109 @@ await guardar();
 
 };
 
-function prepararVideoInstagram(video){
+function pedirReelAExtension(codigo){
 
-video.addEventListener("error", ()=>{
+return new Promise((resolver)=>{
 
-if(video.dataset.planB === "1") return;
+if(document.documentElement.dataset.extInstagram !== "1"){
 
-video.dataset.planB = "1";
+resolver({ ok:false, sinExtension:true });
+
+return;
+
+}
+
+const id = Date.now() + "-" + Math.random();
+
+const escuchar = (e)=>{
+
+if(
+e.source !== window ||
+!e.data ||
+e.data.origen !== "extension-instagram" ||
+e.data.id !== id
+) return;
+
+window.removeEventListener("message", escuchar);
+
+clearTimeout(espera);
+
+resolver(e.data);
+
+};
+
+const espera = setTimeout(()=>{
+
+window.removeEventListener("message", escuchar);
+
+resolver({ ok:false, error:"La extensión no ha contestado" });
+
+}, 20000);
+
+window.addEventListener("message", escuchar);
+
+window.postMessage(
+{ origen:"panel-realizador", id, codigo },
+location.origin
+);
+
+});
+
+}
+
+function prepararVideoInstagram(video, itemId){
+
+video.addEventListener("error", async ()=>{
+
+const original = video.dataset.url;
+
+if(!original) return;
+
+// 1º fallo: probar pasando el vídeo por el servidor (plan B)
+if(video.dataset.planB !== original){
+
+video.dataset.planB = original;
 
 console.warn("Instagram: el enlace directo ha fallado, pruebo pasando por el servidor");
 
 const seguir = video.dataset.estado === "play";
 
-video.src = video.dataset.url + "&proxy=1";
+video.src = "/api/reel?url=" + encodeURIComponent(original);
 
 if(seguir) video.play().catch(err => console.error(err));
+
+return;
+
+}
+
+// 2º fallo: el enlace de Instagram ha caducado, pedimos uno nuevo
+if(video.dataset.renovando === original) return;
+
+video.dataset.renovando = original;
+
+const item = items.find(i => i.id === itemId);
+
+if(!item || !item.codigo) return;
+
+console.warn("Instagram: el enlace ha caducado, pido uno nuevo");
+
+const info = await pedirReelAExtension(item.codigo);
+
+if(!info.ok){
+
+console.error("Instagram: no se ha podido renovar el reel", info.error || info);
+
+return;
+
+}
+
+item.url = info.video;
+
+video.dataset.url = item.url;
+
+video.src = item.url;
+
+await guardar();
 
 });
 
