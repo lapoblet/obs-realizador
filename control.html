@@ -3438,14 +3438,59 @@ await guardar();
 // ---- Dibujo en directo: se mandan a OBS solo los puntos nuevos (sin pasar por la base de datos).
 //      El dibujo completo se sigue guardando al soltar el ratón, como siempre. ----
 
-const canalDibujo = supabase.channel("dibujo-directo", { config: { private: true } });
+// El canal se abre DESPUÉS de comprobar la sesión: si se abre antes,
+// Supabase lo trata como un desconocido y descarta los trazos.
 
-canalDibujo.subscribe();
+let canalDibujo = null;
+let usuarioCanalDibujo = null;
+
+async function conectarCanalDibujo(sesion){
+
+const usuario = sesion && sesion.user ? sesion.user.id : null;
+
+// Ya conectado con la misma cuenta: no hace falta nada
+if(canalDibujo && usuario && usuario === usuarioCanalDibujo) return;
+
+if(canalDibujo){
+await supabase.removeChannel(canalDibujo);
+canalDibujo = null;
+usuarioCanalDibujo = null;
+}
+
+if(!usuario) return;
+
+// Pasar la sesión al tiempo real antes de abrir el canal
+await supabase.realtime.setAuth();
+
+const canal = supabase.channel("dibujo-directo", { config: { private: true } });
+
+canal.subscribe((estado, err)=>{
+if(estado === "SUBSCRIBED") console.log("Dibujo en directo: conectado");
+else if(estado !== "CLOSED") console.warn("Dibujo en directo:", estado, err || "");
+});
+
+canalDibujo = canal;
+usuarioCanalDibujo = usuario;
+
+}
+
+supabase.auth.onAuthStateChange((evento, sesion)=>{
+
+if(evento === "INITIAL_SESSION" || evento === "SIGNED_IN" || evento === "SIGNED_OUT"){
+
+// Fuera del aviso de Supabase, para no bloquearlo
+setTimeout(()=> conectarCanalDibujo(sesion), 0);
+
+}
+
+});
 
 let pendientesDirecto = [];
 let ultimoEnvioDirecto = 0;
 
 function enviarTrazoDirecto(nuevo){
+
+if(!canalDibujo){ pendientesDirecto = []; return; }
 
 if(!nuevo && pendientesDirecto.length === 0) return;
 
