@@ -686,6 +686,27 @@ flex:1 1 auto;
 border-radius:6px;
 }
 
+
+/* Cerrar sesión: discreto, al final de la tarjeta */
+.pie-panel{
+display:flex;
+justify-content:center;
+}
+
+.toolbar .pie-panel button{
+background:none;
+border:none;
+color:#8a8a99;
+font-size:12px;
+padding:4px 8px;
+}
+
+.toolbar .pie-panel button:hover{
+background:none;
+color:#fff;
+text-decoration:underline;
+}
+
 </style>
 
 </head>
@@ -772,6 +793,10 @@ border-radius:6px;
 <div id="avisoVideo" class="aviso-video">Selecciona un vídeo visible para controlarlo</div>
 </div>
 
+<div class="pie-panel">
+<button id="cerrarSesion">🚪 Cerrar sesión</button>
+</div>
+
 </div>
 </div>
 
@@ -826,7 +851,7 @@ allowfullscreen>
 <script type="module">
 
 import { createClient }
-from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 const supabaseUrl =
 "https://dzbxgfxtdijdzrfophow.supabase.co";
@@ -1504,7 +1529,7 @@ render();
 cargar();
 
 supabase
-.channel('overlay-changes')
+.channel('overlay-changes', { config: { private: true } })
 .on(
 'postgres_changes',
 {
@@ -1529,6 +1554,8 @@ function render(){
 canvas.style.background="transparent";
 
 items.forEach(item=>{
+
+if(!urlPermitida(item)) return;
 
 let element;
 
@@ -2313,6 +2340,9 @@ document.getElementById("loginBtn").onclick = async ()=>{
   if(error){
     document.getElementById("loginError").innerText =
       "Email o contraseña incorrectos";
+  }else{
+    document.getElementById("loginPass").value = "";
+    document.getElementById("loginError").innerText = "";
   }
 
 };  
@@ -3408,7 +3438,7 @@ await guardar();
 // ---- Dibujo en directo: se mandan a OBS solo los puntos nuevos (sin pasar por la base de datos).
 //      El dibujo completo se sigue guardando al soltar el ratón, como siempre. ----
 
-const canalDibujo = supabase.channel("dibujo-directo");
+const canalDibujo = supabase.channel("dibujo-directo", { config: { private: true } });
 
 canalDibujo.subscribe();
 
@@ -3430,6 +3460,53 @@ payload:{ nuevo: !!nuevo, puntos: pendientesDirecto }
 pendientesDirecto = [];
 
 }
+
+
+// ---- Seguridad: solo se muestran enlaces de sitios esperados ----
+// (si alguien consiguiera meter un enlace raro en la base de datos, no se ejecutaría)
+
+function urlPermitida(item){
+
+if(!item || item.type === "text") return true;
+
+let u;
+
+try{ u = new URL(item.url); }catch(e){ return false; }
+
+if(item.type === "image" || item.type === "gif" || item.type === "video"){
+return u.protocol === "https:" || u.protocol === "http:";
+}
+
+if(item.type === "embed"){
+
+if(u.protocol !== "https:") return false;
+
+if(item.platform === "instagram"){
+return u.hostname.endsWith(".cdninstagram.com") || u.hostname.endsWith(".fbcdn.net");
+}
+
+return ["www.youtube.com", "www.youtube-nocookie.com", "www.tiktok.com"].includes(u.hostname);
+
+}
+
+return false;
+
+}
+
+// ---- Cerrar sesión (por si el panel se abre en un ordenador compartido) ----
+
+document.getElementById("cerrarSesion")
+.onclick = async ()=>{
+
+const seguro = await confirmar(
+"¿Cerrar la sesión del panel <b>en este navegador</b>?<br>Para volver a entrar hará falta la contraseña."
+);
+
+if(!seguro) return;
+
+await supabase.auth.signOut();
+
+};
 
 </script>
 
