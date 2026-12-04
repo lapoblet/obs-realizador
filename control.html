@@ -604,6 +604,72 @@ pointer-events:none;
 z-index:3;
 }
 
+
+/* Ventana de confirmación */
+#confirmacion{
+display:none;
+position:fixed;
+inset:0;
+z-index:99990;
+background:rgba(0,0,0,0.55);
+align-items:center;
+justify-content:center;
+font-family:Arial;
+}
+
+.confirmacion-caja{
+width:380px;
+max-width:calc(100vw - 40px);
+background:#17171c;
+color:#f0f0f5;
+border:1px solid #44444f;
+border-radius:16px;
+padding:22px 22px 18px;
+box-shadow:0 20px 50px rgba(0,0,0,0.5);
+text-align:center;
+}
+
+.confirmacion-icono{
+font-size:34px;
+margin-bottom:8px;
+}
+
+.confirmacion-texto{
+font-size:15px;
+line-height:1.45;
+margin-bottom:18px;
+}
+
+.confirmacion-botones{
+display:flex;
+gap:10px;
+}
+
+.confirmacion-botones button{
+flex:1;
+padding:10px;
+border-radius:8px;
+font-size:14px;
+font-weight:bold;
+cursor:pointer;
+border:1px solid #44444f;
+background:#33333d;
+color:#f0f0f5;
+}
+
+.confirmacion-botones button:hover{
+background:#44444f;
+}
+
+#confirmacionSi{
+background:#b3261e;
+border-color:#d84a40;
+}
+
+#confirmacionSi:hover{
+background:#cf3329;
+}
+
 </style>
 
 </head>
@@ -642,6 +708,7 @@ z-index:3;
 </div>
 <div class="fila">
 <button id="clearDraw" class="peligro">🗑 Limpiar dibujo</button>
+<button id="clearScene" class="peligro">🧹 Limpiar escena</button>
 </div>
 </div>
 
@@ -686,7 +753,18 @@ z-index:3;
 </div>
 </div>
 
-<div id="cursorCirculo"></div>  
+<div id="cursorCirculo"></div>
+
+<div id="confirmacion">
+<div class="confirmacion-caja">
+<div class="confirmacion-icono">⚠️</div>
+<div id="confirmacionTexto" class="confirmacion-texto"></div>
+<div class="confirmacion-botones">
+<button id="confirmacionNo">No</button>
+<button id="confirmacionSi">Sí, continuar</button>
+</div>
+</div>
+</div>  
   
 <div id="alertaSync" style="display:none; position:fixed; bottom:0; left:0; right:0; background:#cc0000; color:white; font-family:Arial; font-weight:bold; font-size:20px; text-align:center; padding:14px; z-index:99998;">
 ⚠ ALERTA: WEB Y OBS DESINCRONIZADOS. RECARGA Y VUELVE A INICIAR SESIÓN ⚠
@@ -1201,6 +1279,12 @@ drawLayer.style.pointerEvents =
 
 document.getElementById("clearDraw")
 .onclick = async ()=>{
+
+const seguro = await confirmar(
+"Se van a borrar <b>todos los trazos y dibujos</b> de la pantalla.<br>¿Deseas continuar?"
+);
+
+if(!seguro) return;
 
 ctx.clearRect(
 0,
@@ -3227,6 +3311,82 @@ document.addEventListener("mousedown", ()=> setTimeout(actualizarBotonesVideo, 0
 document.addEventListener("click", ()=> setTimeout(actualizarBotonesVideo, 0));
 
 actualizarBotonesVideo();
+
+
+// ---- Ventana de confirmación (Sí / No) ----
+
+function confirmar(mensaje){
+
+return new Promise((resolver)=>{
+
+const fondo = document.getElementById("confirmacion");
+const si = document.getElementById("confirmacionSi");
+const no = document.getElementById("confirmacionNo");
+
+document.getElementById("confirmacionTexto").innerHTML = mensaje;
+
+fondo.style.display = "flex";
+
+no.focus();
+
+function cerrar(respuesta){
+
+fondo.style.display = "none";
+
+si.onclick = null;
+no.onclick = null;
+fondo.onclick = null;
+document.removeEventListener("keydown", teclas, true);
+
+resolver(respuesta);
+
+}
+
+function teclas(e){
+
+if(e.key === "Escape"){ e.stopPropagation(); cerrar(false); }
+
+}
+
+si.onclick = ()=> cerrar(true);
+no.onclick = ()=> cerrar(false);
+
+// Clic fuera de la caja = No
+fondo.onclick = (e)=>{ if(e.target === fondo) cerrar(false); };
+
+document.addEventListener("keydown", teclas, true);
+
+});
+
+}
+
+// ---- Limpiar escena: borra todos los objetos (el dibujo no se toca) ----
+
+document.getElementById("clearScene")
+.onclick = async ()=>{
+
+const seguro = await confirmar(
+"Se van a eliminar <b>todos los objetos existentes en el panel</b> " +
+"(textos, imágenes, GIF y vídeos).<br>¿Deseas continuar?"
+);
+
+if(!seguro) return;
+
+items = [];
+
+selectedId = null;
+
+elementos.forEach(el => el.remove());
+
+elementos.clear();
+
+videoFrames.clear();
+
+render();
+
+await guardar();
+
+};
 
 </script>
 
