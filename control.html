@@ -2023,6 +2023,8 @@ item.url;
 
 iframe.preload = "auto";
 iframe.playsInline = true;
+iframe.muted = true;
+iframe.defaultMuted = true;
 
 iframe.style.width = "100%";
 iframe.style.height = "100%";
@@ -2038,8 +2040,11 @@ prepararVideoInstagram(iframe, item.id);
 iframe =
 document.createElement("iframe");
 
+// En el panel no suena nada: YouTube arranca ya silenciado (en OBS no se toca)
 iframe.src =
-item.url;
+(item.url.includes("youtube") && !/[?&]mute=1/.test(item.url))
+? item.url + "&mute=1"
+: item.url;
 
 // Lo que el realizador quiere: hasta que no pulse Play, en pausa
 iframe.dataset.deseado = "pause";
@@ -3624,7 +3629,8 @@ if(!iframe || !iframe.contentWindow) return;
 iframe.contentWindow.postMessage({ type: tipo, "x-tiktok-player": true }, "*");
 }
 
-// Pone el volumen en la vista previa del panel (solo si ha cambiado, salvo "forzar")
+// En el panel NO suena nada nunca: el volumen solo se aplica en OBS.
+// Aquí solo se asegura que la vista previa siga en silencio.
 function aplicarVolumenPanel(item, forzar){
 
 if(!item || item.type !== "embed") return;
@@ -3633,31 +3639,17 @@ const el = videoFrames.get(item.id);
 
 if(!el) return;
 
-const real = volumenReal(item);
-const antes = el.dataset.volumen;
+if(!forzar && el.dataset.silencioPanel === "1") return;
 
-if(!forzar && antes === String(real)) return;
-
-el.dataset.volumen = String(real);
+el.dataset.silencioPanel = "1";
 
 if(el.tagName === "VIDEO"){
-el.volume = real;
-el.muted = real === 0;
+el.muted = true;
 return;
 }
 
-if(item.platform === "tiktok"){
-if(real === 0) ordenTikTok(el, "mute");
-else if(antes === "0") ordenTikTok(el, "unMute");
-return;
-}
-
-if(real === 0){
-ordenYouTube(el, "mute");
-}else{
-ordenYouTube(el, "unMute");
-ordenYouTube(el, "setVolume", [Math.round(real * 100)]);
-}
+if(item.platform === "tiktok") ordenTikTok(el, "mute");
+else ordenYouTube(el, "mute");
 
 }
 
