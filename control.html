@@ -358,6 +358,38 @@ border-radius:6px 0 0 6px;
 border-radius:0 6px 6px 0;
 }
 
+
+/* Panel de botones flotante: solo ocupa lo que ocupan los botones */
+body{
+background:#ccc;
+}
+
+.toolbar{
+flex:0 0 330px;
+width:330px;
+margin:12px;
+position:relative;
+z-index:2;
+align-self:flex-start;
+max-height:calc(100vh - 24px);
+background:#17171c;
+border:1px solid #2c2c36;
+border-right:1px solid #2c2c36;
+border-radius:16px;
+box-shadow:0 10px 30px rgba(0,0,0,0.35);
+padding:10px;
+}
+
+.grupo{
+background:#202027;
+border-color:#2e2e38;
+padding:6px 8px 8px;
+}
+
+#alertaSync{
+left:354px !important;
+}
+
 </style>
 
 </head>
