@@ -670,6 +670,22 @@ border-color:#d84a40;
 background:#cf3329;
 }
 
+
+/* Modo en dos columnas: izquierda Mover / Limpiar escena, derecha Dibujar-Borrar / Limpiar dibujo */
+.columnas-modo{
+display:grid;
+grid-template-columns:auto 1fr;
+gap:6px 8px;
+}
+
+.columnas-modo > .fila > button{
+flex:1 1 auto;
+}
+
+.fila.modos > button:only-child{
+border-radius:6px;
+}
+
 </style>
 
 </head>
@@ -688,10 +704,20 @@ background:#cf3329;
 
 <div class="grupo">
 <div class="grupo-titulo">Modo</div>
+<div class="columnas-modo">
 <div class="fila modos">
 <button id="selectMode">🖱 Mover</button>
+</div>
+<div class="fila modos">
 <button id="drawMode">🎨 Dibujar</button>
 <button id="eraserMode">🩹 Borrar</button>
+</div>
+<div class="fila">
+<button id="clearScene" class="peligro">🧹 Limpiar escena</button>
+</div>
+<div class="fila">
+<button id="clearDraw" class="peligro">🗑 Limpiar dibujo</button>
+</div>
 </div>
 <div id="opcionesDibujo" class="fila" style="display:none">
 <label class="slider">Pincel
@@ -705,10 +731,6 @@ background:#cf3329;
 <input type="range" id="eraserSize" min="5" max="150" value="30">
 <span id="eraserSizeVal">30</span>
 </label>
-</div>
-<div class="fila">
-<button id="clearDraw" class="peligro">🗑 Limpiar dibujo</button>
-<button id="clearScene" class="peligro">🧹 Limpiar escena</button>
 </div>
 </div>
 
@@ -726,7 +748,7 @@ background:#cf3329;
 </div>
 
 <div class="grupo">
-<div class="grupo-titulo">Añadir</div>
+<div class="grupo-titulo">Añadir objeto</div>
 <div class="fila">
 <button id="nuevaImagen">🖼 Imagen</button>
 <button id="nuevoGif">🎞 GIF</button>
@@ -736,7 +758,7 @@ background:#cf3329;
 </div>
 
 <div class="grupo">
-<div class="grupo-titulo">Vídeo</div>
+<div class="grupo-titulo">Añadir vídeo</div>
 <div class="fila">
 <button id="nuevoVideo">🎥 YouTube</button>
 <button id="nuevoTikTok">🎵 TikTok</button>
