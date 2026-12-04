@@ -336,6 +336,28 @@ width:100%;
 box-sizing:border-box;
 }
 
+.fila > .slider{
+flex:1 1 0;
+width:auto;
+}
+
+/* Selector de modo: los tres botones pegados, como un interruptor */
+.fila.modos{
+gap:0;
+}
+
+.fila.modos > button{
+border-radius:0;
+}
+
+.fila.modos > button:first-child{
+border-radius:6px 0 0 6px;
+}
+
+.fila.modos > button:last-child{
+border-radius:0 6px 6px 0;
+}
+
 </style>
 
 </head>
@@ -352,25 +374,25 @@ box-sizing:border-box;
 <div class="toolbar">
 
 <div class="grupo">
-<div class="grupo-titulo">Herramientas</div>
-<div class="fila">
-<button id="selectMode">🖱 Seleccionar</button>
-</div>
-<div class="fila">
+<div class="grupo-titulo">Modo</div>
+<div class="fila modos">
+<button id="selectMode">🖱 Mover</button>
 <button id="drawMode">🎨 Dibujar</button>
-<input type="color" id="drawColor" value="#ff0000" title="Color del dibujo">
+<button id="eraserMode">🩹 Borrar</button>
 </div>
+<div id="opcionesDibujo" class="fila" style="display:none">
 <label class="slider">Pincel
 <input type="range" id="brushSize" min="1" max="60" value="5">
 <span id="brushSizeVal">5</span>
 </label>
-<div class="fila">
-<button id="eraserMode">🩹 Borrador</button>
+<input type="color" id="drawColor" value="#ff0000" title="Color del dibujo">
 </div>
-<label class="slider">Borrador
+<div id="opcionesBorrador" class="fila" style="display:none">
+<label class="slider">Tamaño
 <input type="range" id="eraserSize" min="5" max="150" value="30">
 <span id="eraserSizeVal">30</span>
 </label>
+</div>
 <div class="fila">
 <button id="clearDraw" class="peligro">🗑 Limpiar dibujo</button>
 </div>
@@ -2707,6 +2729,57 @@ if(item && !item.visible){
 comandoInstagram(videoFrames.get(item.id), "pause");
 
 }
+
+});
+
+
+// ---- Modo: volver a "Mover" sin tener que pulsarlo ----
+
+function volverAMover(){
+
+if(drawMode || eraserMode){
+
+document.getElementById("selectMode").click();
+
+}
+
+}
+
+function actualizarOpcionesModo(){
+
+document.getElementById("opcionesDibujo").style.display =
+drawMode ? "" : "none";
+
+document.getElementById("opcionesBorrador").style.display =
+eraserMode ? "" : "none";
+
+}
+
+["selectMode","drawMode","eraserMode"].forEach(id=>{
+
+document.getElementById(id)
+.addEventListener("click", actualizarOpcionesModo);
+
+});
+
+// Cualquier botón fuera del selector de modo (salvo Limpiar dibujo) vuelve a Mover
+document.querySelector(".toolbar")
+.addEventListener("click", (e)=>{
+
+const boton = e.target.closest("button");
+
+if(!boton) return;
+
+if(boton.closest(".modos") || boton.id === "clearDraw") return;
+
+volverAMover();
+
+}, true);
+
+// La tecla Esc también vuelve a Mover
+document.addEventListener("keydown", (e)=>{
+
+if(e.key === "Escape") volverAMover();
 
 });
 
