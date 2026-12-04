@@ -953,6 +953,235 @@ const videoFrames = new Map();
 
 const EDITOR_SCALE = 0.50;  
 
+// ---- Zona segura: se pueden esconder objetos a medias, pero siempre asoma un trozo ----
+// Todo se calcula en píxeles de pantalla con la caja que ocupa el objeto (ya girado).
+
+let reservaMedida = null;
+let temporizadorRescate = null;
+
+// Lo que crece la tarjeta de botones al dibujar o borrar (sale una fila más):
+// se deja libre siempre, para que esa fila nunca tape un objeto
+function reservaBotones(){
+
+if(drawMode || eraserMode) return 0;
+
+if(reservaMedida !== null) return reservaMedida;
+
+const caja = document.getElementById("cajaBotones");
+const antes = caja.getBoundingClientRect().height;
+let extra = 0;
+
+["opcionesDibujo", "opcionesBorrador"].forEach(id=>{
+const fila = document.getElementById(id);
+if(!fila) return;
+const como = fila.style.display;
+fila.style.display = "";
+extra = Math.max(extra, caja.getBoundingClientRect().height - antes);
+fila.style.display = como;
+});
+
+reservaMedida = Math.max(0, Math.round(extra));
+
+return reservaMedida;
+
+}
+
+function zonaSegura(){
+
+const marco = document.getElementById("marcoZona").getBoundingClientRect();
+const caja = document.getElementById("cajaBotones").getBoundingClientRect();
+const etiqueta = document.querySelector("#marcoZona .zona-etiqueta");
+const borde = 2;
+
+let arriba = marco.top + borde;
+
+// El cartel de "Zona segura" tapa un poco por arriba
+if(etiqueta) arriba = Math.max(arriba, etiqueta.getBoundingClientRect().bottom + 2);
+
+return {
+L: marco.left + borde,
+T: arriba,
+R: marco.right - borde,
+B: marco.bottom - borde,
+// Esquina de los botones: su caja + el margen gris de alrededor
+exR: caja.right + 14,
+exB: caja.bottom + 14 + reservaBotones()
+};
+
+}
+
+function desplazarCaja(r, dx, dy){
+return { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy };
+}
+
+// Se puede dejar algo medio escondido (fuera de la zona o detrás de los botones),
+// pero siempre tiene que asomar un trozo para saber que ahí hay algo
+const VISIBLE_MINIMO = 40;   // píxeles de pantalla que tienen que verse, a lo ancho y a lo alto
+
+// Las dos partes visibles de la zona: a la derecha de los botones y por debajo de ellos
+function regionesZona(z){
+return {
+derecha: { x1: z.exR, x2: z.R, y1: z.T, y2: z.B },
+abajo: { x1: z.L, x2: z.R, y1: z.exB, y2: z.B }
+};
+}
+
+function asomaEn(r, g){
+const mw = Math.min(VISIBLE_MINIMO, r.right - r.left);
+const mh = Math.min(VISIBLE_MINIMO, r.bottom - r.top);
+return (
+r.right >= g.x1 + mw - 0.5 && r.left <= g.x2 - mw + 0.5 &&
+r.bottom >= g.y1 + mh - 0.5 && r.top <= g.y2 - mh + 0.5
+);
+}
+
+function cabeEnZona(r, z){
+const g = regionesZona(z);
+return asomaEn(r, g.derecha) || asomaEn(r, g.abajo);
+}
+
+// Por dónde asomaba el objeto, para que al llegar al límite resbale por el borde
+function ladoRespectoBotones(r, z){
+const g = regionesZona(z);
+const derecha = asomaEn(r, g.derecha);
+const abajo = asomaEn(r, g.abajo);
+if(derecha && !abajo) return "derecha";
+if(abajo && !derecha) return "abajo";
+return null;
+}
+
+// Lo mínimo que hay que mover la caja para que asome dentro de una parte de la zona
+function llevarA(r, g){
+const ancho = r.right - r.left;
+const alto = r.bottom - r.top;
+const mw = Math.min(VISIBLE_MINIMO, ancho);
+const mh = Math.min(VISIBLE_MINIMO, alto);
+const minL = g.x1 + mw - ancho, maxL = Math.max(minL, g.x2 - mw);
+const minT = g.y1 + mh - alto, maxT = Math.max(minT, g.y2 - mh);
+const left = Math.min(Math.max(r.left, minL), maxL);
+const top = Math.min(Math.max(r.top, minT), maxT);
+return { dx: left - r.left, dy: top - r.top };
+}
+
+// Cuánto hay que mover una caja (en píxeles de pantalla) para que siga asomando
+function ajusteZona(r, z, lado){
+
+if(cabeEnZona(r, z)) return { dx:0, dy:0 };
+
+const g = regionesZona(z);
+const aDerecha = llevarA(r, g.derecha);
+const aBajo = llevarA(r, g.abajo);
+
+if(lado === "derecha") return aDerecha;
+if(lado === "abajo") return aBajo;
+
+return Math.hypot(aDerecha.dx, aDerecha.dy) <= Math.hypot(aBajo.dx, aBajo.dy) ? aDerecha : aBajo;
+
+}
+
+// Para arrastrar: cuánto corregir (en píxeles del editor) un movimiento de (dx, dy)
+function ajusteAlMover(element, dx, dy){
+
+const z = zonaSegura();
+const r = element.getBoundingClientRect();
+const propuesta = desplazarCaja(r, dx * EDITOR_SCALE, dy * EDITOR_SCALE);
+const a = ajusteZona(propuesta, z, ladoRespectoBotones(r, z));
+
+return { dx: a.dx / EDITOR_SCALE, dy: a.dy / EDITOR_SCALE };
+
+}
+
+// Tras cambiar de tamaño o girar: meterlo dentro moviéndolo un poco.
+// Devuelve false si ni así cabe (entonces hay que deshacer el cambio).
+function encajarEnZona(element, item, cajaAntes){
+
+const z = zonaSegura();
+const r = element.getBoundingClientRect();
+
+if(cabeEnZona(r, z)) return { cabe:true, dx:0, dy:0 };
+
+const a = ajusteZona(r, z, ladoRespectoBotones(cajaAntes, z));
+
+if(!cabeEnZona(desplazarCaja(r, a.dx, a.dy), z)) return { cabe:false, dx:0, dy:0 };
+
+item.x = (item.x || 0) + a.dx / EDITOR_SCALE;
+item.y = (item.y || 0) + a.dy / EDITOR_SCALE;
+
+element.style.left = item.x + "px";
+element.style.top = item.y + "px";
+
+return { cabe:true, dx:a.dx, dy:a.dy };
+
+}
+
+// Los objetos que se hayan quedado escondidos del todo (de antes, por otra pantalla más grande,
+// o al hacer la ventana más pequeña) vuelven solos hasta que asoma un trozo.
+// Lo que toca el recuadro del directo no se mueve nunca solo: sale en el stream.
+function rescatarObjetos(){
+
+if(moviendo || redimensionando || !items.length || !panelConSesion()) return;
+
+const z = zonaSegura();
+const directo = document.getElementById("safeArea").getBoundingClientRect();
+let cambiado = false;
+
+items.forEach(item=>{
+
+const el = elementos.get(item.id);
+
+if(!el || !el.isConnected) return;
+
+const r = el.getBoundingClientRect();
+
+if(r.width < 1 || r.height < 1) return;
+
+if(cabeEnZona(r, z)) return;
+
+const tocaDirecto =
+r.right > directo.left && r.left < directo.right &&
+r.bottom > directo.top && r.top < directo.bottom;
+
+if(tocaDirecto) return;
+
+const a = ajusteZona(r, z, ladoRespectoBotones(r, z));
+
+item.x = (item.x || 0) + a.dx / EDITOR_SCALE;
+item.y = (item.y || 0) + a.dy / EDITOR_SCALE;
+
+el.style.left = item.x + "px";
+el.style.top = item.y + "px";
+
+cambiado = true;
+
+});
+
+if(cambiado){
+console.log("Zona segura: he devuelto a la zona los objetos que estaban fuera");
+guardar();
+}
+
+}
+
+function panelConSesion(){
+return document.getElementById("loginBox").style.display === "none";
+}
+
+function repasarAlEntrar(){
+programarRescate();
+items.forEach(item => igualarReel(item));
+}
+
+function programarRescate(){
+clearTimeout(temporizadorRescate);
+temporizadorRescate = setTimeout(rescatarObjetos, 300);
+}
+
+window.addEventListener("resize", ()=>{
+reservaMedida = null;
+programarRescate();
+});
+
+
 // ---- Volumen de los vídeos: datos que se usan en varias partes del panel ----
 let ajustandoVolumen = false;               // mientras se arrastra el deslizador
 const reelsMidiendo = new Set();            // reels de Instagram que se están midiendo
@@ -1602,6 +1831,8 @@ render();
 
 actualizarBotonesVideo();
 
+programarRescate();
+
 }
 
 cargar();
@@ -1626,6 +1857,11 @@ cargar();
 }
 )
 .subscribe();
+
+// Las imágenes no tienen alto hasta que cargan: repasar la zona cuando terminen
+document.getElementById("canvas").addEventListener("load", (e)=>{
+if(e.target && e.target.tagName === "IMG") programarRescate();
+}, true);
 
 function render(){  
 
@@ -1942,8 +2178,8 @@ e.preventDefault();
 
 const caja = element.getBoundingClientRect();
 
-const centroX = caja.left + caja.width / 2;
-const centroY = caja.top + caja.height / 2;
+let centroX = caja.left + caja.width / 2;
+let centroY = caja.top + caja.height / 2;
 
 const angulo = (ev)=>
 Math.atan2(ev.clientY - centroY, ev.clientX - centroX) * 180 / Math.PI;
@@ -1962,10 +2198,30 @@ if(paso < -180) paso += 360;
 anterior += paso;
 acumulado += paso;
 
+const giroAnterior = item.rotation || 0;
+const cajaAntesGiro = element.getBoundingClientRect();
+
 item.rotation = ajustarGiro(acumulado, ev.shiftKey);
 
 element.style.transform =
 "rotate(" + item.rotation + "deg)";
+
+// Que al girar no se salga de la zona segura
+const encaje = encajarEnZona(element, item, cajaAntesGiro);
+
+if(!encaje.cabe){
+
+item.rotation = giroAnterior;
+
+element.style.transform =
+"rotate(" + item.rotation + "deg)";
+
+}else{
+
+centroX += encaje.dx;
+centroY += encaje.dy;
+
+}
 
 mostrarGiro(ev, item.rotation);
 
@@ -2020,6 +2276,10 @@ const startRotation =
 item.rotation || 0;  
 
 function resize(ev){
+
+// Cómo estaba antes de este paso, por si no cabe en la zona segura
+const previo = { x:item.x, y:item.y, width:item.width, height:item.height, size:item.size };
+const cajaAntes = element.getBoundingClientRect();
 
 const dx =
 ev.clientX - startX;
@@ -2164,6 +2424,38 @@ item.rotation +
 
 }
 
+// Que al crecer no se salga de la zona segura; si no cabe, se queda como estaba
+if(!encajarEnZona(element, item, cajaAntes).cabe){
+
+Object.keys(previo).forEach(k=>{
+if(previo[k] === undefined) delete item[k];
+else item[k] = previo[k];
+});
+
+if(item.type === "text"){
+
+element.style.fontSize = item.size + "px";
+
+}else{
+
+element.style.width = item.width + "px";
+
+const img = element.querySelector("img");
+
+if(img){
+img.style.width = item.width + "px";
+element.style.height = img.offsetHeight + "px";
+}else{
+element.style.height = (item.height || 400) + "px";
+}
+
+}
+
+element.style.left = item.x + "px";
+element.style.top = item.y + "px";
+
+}
+
 const ahora = Date.now();
 
 if(ahora - ultimoGuardado > 50){
@@ -2270,13 +2562,20 @@ startTop=item.y;
   
 function move(ev){
 
-item.x =
+const nuevoX =
 startLeft +
 ((ev.clientX / EDITOR_SCALE) - startX);
 
-item.y =
+const nuevoY =
 startTop +
 ((ev.clientY / EDITOR_SCALE) - startY);
+
+// Se puede esconder a medias, pero siempre asoma un trozo
+const ajuste = ajusteAlMover(element, nuevoX - (item.x || 0), nuevoY - (item.y || 0));
+
+item.x = nuevoX + ajuste.dx;
+
+item.y = nuevoY + ajuste.dy;
 
 element.style.left=
 item.x+"px";
@@ -2403,6 +2702,8 @@ const loginBox = document.getElementById("loginBox");
 
 supabase.auth.onAuthStateChange((event, session)=>{
   loginBox.style.display = session ? "none" : "flex";
+  // Al entrar: repasar la zona segura y medir los reels que falten
+  if(session) setTimeout(repasarAlEntrar, 0);
 });
 
 supabase.auth.getSession().then(({ data })=>{
@@ -3673,6 +3974,9 @@ actualizarControlVolumen();
 }
 
 async function medirReel(id){
+
+// Sin la sesión abierta no se podría guardar: se mide al entrar
+if(!panelConSesion()) return;
 
 // Los objetos pueden haberse recargado mientras esperaba: buscar el actual
 const item = items.find(i => i.id === id);
