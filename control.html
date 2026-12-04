@@ -1469,7 +1469,9 @@ iframe =
 document.createElement("iframe");
 
 iframe.src =
-item.url;
+item.url.replace("autoplay=1", "autoplay=0");
+
+iframe.dataset.calentado = "1";
 
 iframe.width = "100%";
 iframe.height = "100%";
