@@ -199,15 +199,17 @@ function prepararVideoInstagram(video){
 
 video.addEventListener("error", ()=>{
 
-if(video.dataset.planB === "1") return;
+const original = video.dataset.url;
 
-video.dataset.planB = "1";
+if(!original || video.dataset.planB === original) return;
+
+video.dataset.planB = original;
 
 console.warn("Instagram: el enlace directo ha fallado, pruebo pasando por el servidor");
 
 const seguir = video.dataset.estado === "play";
 
-video.src = video.dataset.url + "&proxy=1";
+video.src = "/api/reel?url=" + encodeURIComponent(original);
 
 if(seguir) video.play().catch(err => console.error("Instagram:", err));
 
