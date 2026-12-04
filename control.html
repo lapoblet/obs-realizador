@@ -584,6 +584,26 @@ color:#9a9aab;
 text-align:center;
 }
 
+
+/* Lo que se salga de la zona segura no se ve (igual que detrás de los botones).
+   El marco va por encima de los objetos y tapa todo lo que queda fuera. */
+#zonaSegura{
+border-color:transparent;
+}
+
+#marcoZona{
+position:absolute;
+top:12px;
+right:12px;
+bottom:12px;
+left:12px;
+border:2px dashed rgba(10,132,255,0.55);
+border-radius:16px;
+box-shadow:0 0 0 100vmax #ccc;
+pointer-events:none;
+z-index:3;
+}
+
 </style>
 
 </head>
@@ -674,7 +694,9 @@ text-align:center;
 
 <div id="workspace">
 
-  <div id="zonaSegura">
+  <div id="zonaSegura"></div>
+
+  <div id="marcoZona">
     <div class="zona-etiqueta">🗂 Zona segura · lo que dejes fuera del recuadro rojo no sale en directo</div>
   </div>
 
