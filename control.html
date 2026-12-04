@@ -687,10 +687,40 @@ border-radius:6px;
 }
 
 
-/* Cerrar sesión: discreto, al final de la tarjeta */
+/* Pie de la tarjeta: usuarios conectados a la izquierda, cerrar sesión a la derecha */
 .pie-panel{
 display:flex;
-justify-content:center;
+justify-content:space-between;
+align-items:center;
+gap:6px;
+}
+
+.contador-paneles{
+font-size:11px;
+color:#8a8a99;
+white-space:nowrap;
+padding-left:4px;
+cursor:default;
+}
+
+.contador-paneles:empty{
+display:none;
+}
+
+/* Punto verde = conectado · naranja = conectando o sin permiso */
+.contador-paneles::before{
+content:"";
+display:inline-block;
+width:7px;
+height:7px;
+border-radius:50%;
+background:#34c759;
+margin-right:6px;
+vertical-align:1px;
+}
+
+.contador-paneles.aviso::before{
+background:#ff9f0a;
 }
 
 .toolbar .pie-panel button{
@@ -794,6 +824,7 @@ text-decoration:underline;
 </div>
 
 <div class="pie-panel">
+<span id="contadorPaneles" class="contador-paneles"></span>
 <button id="cerrarSesion">🚪 Cerrar sesión</button>
 </div>
 
@@ -3474,12 +3505,229 @@ usuarioCanalDibujo = usuario;
 
 }
 
+// ---- Usuarios con el panel abierto (presencia de Supabase) ----
+// Cada navegador con el panel abierto cuenta como un usuario:
+// varias pestañas del mismo navegador cuentan como uno solo.
+
+const abiertoDesde = Date.now();
+
+function nuevaClave(){
+if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+function claveDeEsteNavegador(){
+try{
+let clave = localStorage.getItem("panelNavegador");
+if(!clave){
+clave = nuevaClave();
+localStorage.setItem("panelNavegador", clave);
+}
+return clave;
+}catch(e){
+return nuevaClave();
+}
+}
+
+const clavePresencia = claveDeEsteNavegador();
+
+function describirEquipo(){
+
+const ua = navigator.userAgent;
+
+const sistema =
+/Windows/.test(ua) ? "Windows" :
+/Android/.test(ua) ? "Android" :
+/iPhone|iPad/.test(ua) ? "iPhone/iPad" :
+/Mac OS X/.test(ua) ? "Mac" :
+/Linux/.test(ua) ? "Linux" : "otro sistema";
+
+const navegador =
+/Edg\//.test(ua) ? "Edge" :
+/OPR\//.test(ua) ? "Opera" :
+/Firefox\/|FxiOS/.test(ua) ? "Firefox" :
+/Chrome\/|CriOS/.test(ua) ? "Chrome" :
+/Safari\//.test(ua) ? "Safari" : "otro navegador";
+
+return sistema + " · " + navegador;
+
+}
+
+let canalPresencia = null;
+let usuarioPresencia = null;
+let presenciaConectada = false;
+let presenciaSinPermiso = false;
+
+async function conectarPresencia(sesion){
+
+const usuario = sesion && sesion.user ? sesion.user.id : null;
+
+// Ya conectado con la misma cuenta: no hace falta nada
+if(canalPresencia && usuario && usuario === usuarioPresencia) return;
+
+if(canalPresencia){
+const anterior = canalPresencia;
+canalPresencia = null;
+usuarioPresencia = null;
+presenciaConectada = false;
+await supabase.removeChannel(anterior);
+}
+
+presenciaSinPermiso = false;
+
+if(!usuario){
+actualizarContadorPaneles();
+return;
+}
+
+// Pasar la sesión al tiempo real antes de abrir el canal (igual que con el dibujo)
+await supabase.realtime.setAuth();
+
+const canal = supabase.channel("panel-presencia", {
+config: { private: true, presence: { key: clavePresencia } }
+});
+
+canal.on("presence", { event: "sync" }, ()=>{
+if(canal === canalPresencia) actualizarContadorPaneles();
+});
+
+canalPresencia = canal;
+usuarioPresencia = usuario;
+presenciaConectada = false;
+actualizarContadorPaneles();
+
+canal.subscribe(async (estado, err)=>{
+
+if(canal !== canalPresencia) return;
+
+if(estado === "SUBSCRIBED"){
+
+presenciaConectada = true;
+actualizarContadorPaneles();
+
+// Avisar a los demás paneles de que este está abierto
+// (se repite solo si se corta la conexión y vuelve)
+const respuesta = await canal.track({ desde: abiertoDesde, equipo: describirEquipo() });
+
+if(respuesta !== "ok") console.warn("Usuarios conectados: no se ha podido avisar a los demás paneles", respuesta);
+
+return;
+
+}
+
+presenciaConectada = false;
+
+const motivo = err ? String(err.message || err) : "";
+
+if(/permission|unauthorized/i.test(motivo)){
+
+// Supabase no deja entrar: falta ejecutar el SQL de seguridad actualizado
+console.warn("Usuarios conectados: Supabase no da permiso. Falta ejecutar el SQL de seguridad.", motivo);
+
+presenciaSinPermiso = true;
+canalPresencia = null;
+usuarioPresencia = null;
+supabase.removeChannel(canal);
+
+}
+else if(estado !== "CLOSED"){
+
+console.warn("Usuarios conectados:", estado, motivo);
+
+}
+
+actualizarContadorPaneles();
+
+});
+
+}
+
+function actualizarContadorPaneles(){
+
+const el = document.getElementById("contadorPaneles");
+
+if(!el) return;
+
+el.classList.remove("aviso");
+
+if(presenciaSinPermiso){
+el.textContent = "Contador sin permiso";
+el.title = "Supabase no deja ver quién tiene el panel abierto: falta ejecutar el SQL de seguridad actualizado.";
+el.classList.add("aviso");
+return;
+}
+
+if(!canalPresencia){
+el.textContent = "";
+el.title = "";
+return;
+}
+
+if(!presenciaConectada){
+el.textContent = "Conectando…";
+el.title = "Comprobando cuántos usuarios tienen el panel abierto";
+el.classList.add("aviso");
+return;
+}
+
+const estado = canalPresencia.presenceState();
+const otros = Object.keys(estado).filter(clave => clave !== clavePresencia);
+
+// Este navegador cuenta siempre, aunque Supabase aún no lo haya confirmado
+const total = otros.length + 1;
+
+el.textContent = total + (total === 1 ? " usuario con el panel abierto" : " usuarios con el panel abierto");
+
+const lineas = [
+lineaUsuario("Este navegador", estado[clavePresencia] || [{ desde: abiertoDesde, equipo: describirEquipo() }])
+];
+
+otros.forEach(clave => lineas.push(lineaUsuario("Otro navegador", estado[clave])));
+
+el.title = lineas.join("\n");
+
+}
+
+function lineaUsuario(quien, metas){
+
+const lista = Array.isArray(metas) ? metas : [];
+const primero = lista[0] || {};
+const horas = lista.map(m => Number(m && m.desde)).filter(t => Number.isFinite(t) && t > 0);
+const equipo = (typeof primero.equipo === "string" && primero.equipo) ? primero.equipo.slice(0, 40) : "equipo desconocido";
+
+let linea = "• " + quien;
+
+if(lista.length > 1) linea += " (" + lista.length + " pestañas)";
+
+linea += ": " + equipo;
+
+if(horas.length){
+linea += ", desde las " + new Date(Math.min(...horas)).toLocaleTimeString("es-ES", { hour:"2-digit", minute:"2-digit" });
+}
+
+return linea;
+
+}
+
+// Al entrar o salir de la sesión se conectan (o desconectan) el dibujo en directo
+// y el contador de usuarios, de uno en uno para que no se pisen
+let colaTiempoReal = Promise.resolve();
+
 supabase.auth.onAuthStateChange((evento, sesion)=>{
 
 if(evento === "INITIAL_SESSION" || evento === "SIGNED_IN" || evento === "SIGNED_OUT"){
 
 // Fuera del aviso de Supabase, para no bloquearlo
-setTimeout(()=> conectarCanalDibujo(sesion), 0);
+setTimeout(()=>{
+
+colaTiempoReal = colaTiempoReal
+.then(async ()=>{
+await conectarCanalDibujo(sesion);
+await conectarPresencia(sesion);
+})
+.catch(e => console.warn("Tiempo real:", e));
+
+}, 0);
 
 }
 
@@ -3549,7 +3797,9 @@ const seguro = await confirmar(
 
 if(!seguro) return;
 
-await supabase.auth.signOut();
+// scope "local": solo este navegador. Sin esto Supabase cierra la sesión
+// en TODOS los ordenadores que usan la cuenta (también el del realizador).
+await supabase.auth.signOut({ scope: "local" });
 
 };
 
