@@ -2608,6 +2608,10 @@ drawData.push(primero);
 
 trazoLive = [primero];
 
+pendientesDirecto = [primero];
+
+enviarTrazoDirecto(true);
+
 };
 
 drawLayer.onpointermove = (e)=>{
@@ -2636,6 +2640,8 @@ size: eraserMode ? eraserSize : brushSize
 if(trazoLive.length === 0){
 drawData.push(punto);
 trazoLive.push(punto);
+pendientesDirecto = [punto];
+enviarTrazoDirecto(true);
 return;
 }
 
@@ -2647,6 +2653,7 @@ if(dx * dx + dy * dy < 1) return;
 
 drawData.push(punto);
 trazoLive.push(punto);
+pendientesDirecto.push(punto);
 
 ctx.globalCompositeOperation =
 eraserMode ? "destination-out" : "source-over";
@@ -2688,25 +2695,10 @@ ctx.stroke();
 
 });
 
-const ahora = Date.now();
+// En directo a OBS: solo los puntos nuevos, unas 25 veces por segundo
+if(Date.now() - ultimoEnvioDirecto > 40){
 
-if(!window.ultimoGuardadoDraw){
-window.ultimoGuardadoDraw = 0;
-}
-
-if(ahora - window.ultimoGuardadoDraw > 100){
-
-window.ultimoGuardadoDraw = ahora;
-
-supabase
-.from("overlay")
-.update({
-data:{
-items,
-drawData
-}
-})
-.eq("id","main");
+enviarTrazoDirecto(false);
 
 }
 
@@ -2719,6 +2711,8 @@ trazoLive = [];
 });  
 
 document.addEventListener("mouseup", ()=>{
+
+enviarTrazoDirecto(false);
 
 if(trazoLive.length > 1){
 
@@ -3409,6 +3403,33 @@ render();
 await guardar();
 
 };
+
+
+// ---- Dibujo en directo: se mandan a OBS solo los puntos nuevos (sin pasar por la base de datos).
+//      El dibujo completo se sigue guardando al soltar el ratón, como siempre. ----
+
+const canalDibujo = supabase.channel("dibujo-directo");
+
+canalDibujo.subscribe();
+
+let pendientesDirecto = [];
+let ultimoEnvioDirecto = 0;
+
+function enviarTrazoDirecto(nuevo){
+
+if(!nuevo && pendientesDirecto.length === 0) return;
+
+ultimoEnvioDirecto = Date.now();
+
+canalDibujo.send({
+type:"broadcast",
+event:"trazo",
+payload:{ nuevo: !!nuevo, puntos: pendientesDirecto }
+});
+
+pendientesDirecto = [];
+
+}
 
 </script>
 

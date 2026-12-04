@@ -635,6 +635,67 @@ cargar(payload.new?.data);
 )
 .subscribe();
   
+
+// ---- Dibujo en directo: el panel manda los puntos nuevos mientras se dibuja ----
+
+let trazoDirecto = [];
+
+function pintarTramoDirecto(){
+
+const t = trazoDirecto;
+const n = t.length;
+
+if(n < 2) return;
+
+const ultimo = t[n - 1];
+
+drawCtx.globalCompositeOperation =
+ultimo.color === "eraser" ? "destination-out" : "source-over";
+
+drawCtx.strokeStyle = ultimo.color === "eraser" ? "#000" : ultimo.color;
+drawCtx.lineWidth = ultimo.size;
+drawCtx.lineCap = "round";
+drawCtx.lineJoin = "round";
+
+drawCtx.beginPath();
+
+if(n === 2){
+
+drawCtx.moveTo(t[0].x, t[0].y);
+drawCtx.lineTo((t[0].x + t[1].x) / 2, (t[0].y + t[1].y) / 2);
+
+}else{
+
+const a = t[n - 3], b = t[n - 2], c = t[n - 1];
+
+drawCtx.moveTo((a.x + b.x) / 2, (a.y + b.y) / 2);
+drawCtx.quadraticCurveTo(b.x, b.y, (b.x + c.x) / 2, (b.y + c.y) / 2);
+
+}
+
+drawCtx.stroke();
+
+}
+
+supabase
+.channel("dibujo-directo")
+.on("broadcast", { event:"trazo" }, ({ payload })=>{
+
+if(!payload) return;
+
+if(payload.nuevo) trazoDirecto = [];
+
+(payload.puntos || []).forEach(p=>{
+
+trazoDirecto.push(p);
+
+pintarTramoDirecto();
+
+});
+
+})
+.subscribe();
+
 </script>
 
 </body>
