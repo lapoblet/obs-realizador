@@ -509,6 +509,51 @@ background:#0f7b3a;
 border-color:#2ecc71;
 }
 
+
+/* Tirador de girar: círculo con palito encima del objeto seleccionado */
+.rotate-handle{
+position:absolute;
+left:50%;
+top:-70px;
+width:28px;
+height:28px;
+margin-left:-14px;
+box-sizing:border-box;
+background:#fff;
+border:3px solid #00aaff;
+border-radius:50%;
+cursor:grab;
+z-index:9999;
+}
+
+.rotate-handle::before{
+content:"⟳";
+position:absolute;
+inset:0;
+display:flex;
+align-items:center;
+justify-content:center;
+font-size:18px;
+font-weight:bold;
+color:#00aaff;
+line-height:1;
+}
+
+.rotate-handle::after{
+content:"";
+position:absolute;
+left:50%;
+top:100%;
+width:3px;
+height:42px;
+margin-left:-1.5px;
+background:#00aaff;
+}
+
+.rotate-handle:active{
+cursor:grabbing;
+}
+
 </style>
 
 </head>
@@ -1584,7 +1629,7 @@ item.color || "#ff0000";
 }
   
 element
-.querySelectorAll(".resize-handle")
+.querySelectorAll(".resize-handle, .rotate-handle")
 .forEach(el => el.remove());
 
 if(
@@ -1614,6 +1659,81 @@ resizeHandle.style.cursor = "nwse-resize";
 resizeHandle.style.zIndex = "9999";
 
 element.appendChild(resizeHandle);
+
+const rotateHandle =
+document.createElement("div");
+
+rotateHandle.className = "rotate-handle";
+
+rotateHandle.title = "Arrastra para girar (Mayús: giro libre)";
+
+element.appendChild(rotateHandle);
+
+rotateHandle.onmousedown = (e)=>{
+
+redimensionando = true;
+
+e.stopPropagation();
+e.preventDefault();
+
+const caja = element.getBoundingClientRect();
+
+const centroX = caja.left + caja.width / 2;
+const centroY = caja.top + caja.height / 2;
+
+const angulo = (ev)=>
+Math.atan2(ev.clientY - centroY, ev.clientX - centroX) * 180 / Math.PI;
+
+let anterior = angulo(e);
+let acumulado = item.rotation || 0;
+let ultimoGuardadoGiro = 0;
+
+function girar(ev){
+
+let paso = angulo(ev) - anterior;
+
+if(paso > 180) paso -= 360;
+if(paso < -180) paso += 360;
+
+anterior += paso;
+acumulado += paso;
+
+item.rotation = ajustarGiro(acumulado, ev.shiftKey);
+
+element.style.transform =
+"rotate(" + item.rotation + "deg)";
+
+mostrarGiro(ev, item.rotation);
+
+const ahora = Date.now();
+
+if(ahora - ultimoGuardadoGiro > 50){
+
+ultimoGuardadoGiro = ahora;
+
+guardar();
+
+}
+
+}
+
+async function soltarGiro(){
+
+document.removeEventListener("mousemove", girar);
+document.removeEventListener("mouseup", soltarGiro);
+
+ocultarGiro();
+
+await guardar();
+
+redimensionando = false;
+
+}
+
+document.addEventListener("mousemove", girar);
+document.addEventListener("mouseup", soltarGiro);
+
+};
 
 let ultimoGuardado = 0;
 
@@ -1721,10 +1841,7 @@ if(iframe){
 element.style.left =
 item.x + "px";  
 
-item.rotation =
-ajustarGiro((startRotation || 0) + (dy * 0.5), ev.shiftKey);
 
-mostrarGiro(ev, item.rotation);
 
 element.style.transform =
 "rotate(" +
@@ -1774,10 +1891,7 @@ item.x + "px";
 element.style.top =
 item.y + "px";  
 
-item.rotation =
-ajustarGiro((startRotation || 0) + (dy * 0.5), ev.shiftKey);
 
-mostrarGiro(ev, item.rotation);
 
 element.style.transform =
 "rotate(" +
