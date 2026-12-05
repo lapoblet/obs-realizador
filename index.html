@@ -368,7 +368,11 @@ items.forEach(item=>{
 
 if(!urlPermitida(item)) return;
 
-if(item.visible === false){
+// Un vídeo oculto que aún no existe se crea ya (escondido y en pausa):
+// así, cuando se muestre, el reproductor está listo y el primer Play funciona
+const crearOculto = item.visible === false && item.type === "embed" && !elementos.has(item.id);
+
+if(item.visible === false && !crearOculto){
 
 if(item.type === "embed" && elementos.has(item.id)){
 
@@ -510,6 +514,8 @@ return;
 
 comandoTikTok(el, "pause");
 
+if(el.contentWindow) el.contentWindow.postMessage({ type:"mute", "x-tiktok-player":true }, "*");
+
 }, 500);
 
 }
@@ -573,6 +579,8 @@ videoFrames.set(
 );
 
 aplicarVolumen(el, item);
+
+if(crearOculto) lastCommands.set(item.id, item.commandId);
 
 if(
     item.commandId &&
@@ -652,6 +660,13 @@ comandoInstagram(el, item.playerState);
 
 }
 
+if(crearOculto){
+
+el.dataset.oculto = "1";
+el.style.visibility = "hidden";
+
+}else{
+
 if(
 el.dataset.oculto === "1" &&
 (item.playerState === "play" || item.playerState === "restart")
@@ -680,7 +695,14 @@ if(el.dataset.tiktok !== "1" || el.dataset.calentado === "1"){
 el.style.visibility = "visible";
 }
 
+// Un TikTok que se preparó estando oculto se quedó transparente: ahora sí se ve
+if(el.dataset.tiktok === "1" && el.dataset.calentado === "1"){
+el.style.opacity = "1";
+}
+
 el.dataset.oculto = "0";
+
+}
 
 el.style.zIndex = String(1000 + (item.z || 0));  
   
