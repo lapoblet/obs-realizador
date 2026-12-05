@@ -219,6 +219,9 @@ iframe.contentWindow.postMessage(msg, "*");
 
 }
 
+// Lo que quiere el panel: si no es "play", TikTok no puede arrancar solo
+iframe.dataset.deseado = (accion === "play" || accion === "restart") ? "play" : "pause";
+
 // Silenciado desde el panel: se reproduce sin sonido
 const sonido = iframe.dataset.volumen === "0" ? "mute" : "unMute";
 
@@ -302,6 +305,16 @@ const m = e.data;
 
 if(!m || m["x-tiktok-player"] !== true) return;
 
+// TikTok se pone a reproducir solo (autoplay) sin que el panel haya dado Play: pausa
+if(m.type === "onStateChange" && m.value === 1){
+for(const [id, el] of elementos){
+if(el.dataset.tiktok === "1" && el.contentWindow === e.source && el.dataset.calentado === "1" && el.dataset.deseado !== "play"){
+el.contentWindow.postMessage({ type:"pause", "x-tiktok-player":true }, "*");
+}
+}
+return;
+}
+
 if(m.type !== "onStateChange" || m.value !== 2) return;
 
 for(const [id, el] of elementos){
@@ -380,7 +393,9 @@ idsActuales.add(item.id);
 
 const elOculto = elementos.get(item.id);
 
-elOculto.style.visibility = "hidden";
+// TikTok se esconde con transparencia: así su reproductor sigue preparado
+if(elOculto.dataset.tiktok === "1") elOculto.style.opacity = "0";
+else elOculto.style.visibility = "hidden";
 
 if(elOculto.dataset.oculto !== "1"){
 
@@ -663,7 +678,9 @@ comandoInstagram(el, item.playerState);
 if(crearOculto){
 
 el.dataset.oculto = "1";
-el.style.visibility = "hidden";
+
+if(el.dataset.tiktok === "1") el.style.opacity = "0";
+else el.style.visibility = "hidden";
 
 }else{
 
